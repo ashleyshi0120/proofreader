@@ -655,6 +655,17 @@
     <div class="card">
       <div class="card-title">⚙️ AI 配置</div>
 
+      <!-- API Provider Preset -->
+      <div class="form-row">
+        <label>API 提供商</label>
+        <select id="api-provider" onchange="applyProviderPreset()">
+          <option value="custom">🔧 自定义（OpenAI/DeeksSeek/其他）</option>
+          <option value="groq">🚀 Groq（免费·推荐·无需代理）</option>
+          <option value="siliconflow">☁️ SiliconFlow</option>
+        </select>
+        <div class="help-text" id="provider-help">选择一个预设或使用自定义 API</div>
+      </div>
+
       <div class="api-grid">
         <div>
           <label>API Endpoint</label>
@@ -672,7 +683,7 @@
       <div class="form-row">
         <label>API Key</label>
         <input type="password" id="api-key" placeholder="sk-...">
-        <div class="help-text">密钥仅在浏览器本地使用，不会上传到任何服务器。</div>
+        <div class="help-text" id="api-key-help">密钥仅在浏览器本地使用，不会上传到任何服务器。</div>
       </div>
 
       <div class="form-row">
@@ -772,6 +783,37 @@ let sheetData = [];   // array of arrays
 let headers = [];
 let allResults = [];
 let currentFilter = 'all';
+
+// ════════════════════════════════════════════════
+//  API Provider Presets
+// ════════════════════════════════════════════════
+const API_PRESETS = {
+  custom: {
+    url: 'https://api.openai.com/v1/chat/completions',
+    model: 'gpt-4o-mini',
+    help: '自定义 API，支持 OpenAI 兼容格式'
+  },
+  groq: {
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    model: 'llama-3.1-8b-instant',
+    help: 'Groq 免费 API，支持 CORS，完全免费使用 🚀'
+  },
+  siliconflow: {
+    url: 'https://api.siliconflow.cn/v1/chat/completions',
+    model: 'deepseek-ai/DeepSeek-V3',
+    help: 'SiliconFlow API，需注册获取 Key'
+  }
+};
+
+function applyProviderPreset() {
+  const provider = document.getElementById('api-provider').value;
+  const preset = API_PRESETS[provider];
+  if (preset) {
+    document.getElementById('api-url').value = preset.url;
+    document.getElementById('api-model').value = preset.model;
+    document.getElementById('api-key-help').textContent = preset.help;
+  }
+}
 
 // ════════════════════════════════════════════════
 //  Toast
@@ -998,6 +1040,12 @@ ${en}
 }
 
 async function callAI(cn, en, apiUrl, apiKey, model, style) {
+  // 检查是否使用了需要代理的 API
+  const needsProxy = apiUrl.includes('deepseek.com') && !apiUrl.includes('localhost');
+  if (needsProxy) {
+    throw new Error('DeepSeek API 需要本地代理。请选择"Groq"（免费）或在本地运行 cors_proxy.py 后使用 http://localhost:8080');
+  }
+
   const resp = await fetch(apiUrl, {
     method: 'POST',
     headers: {
@@ -1017,7 +1065,12 @@ async function callAI(cn, en, apiUrl, apiKey, model, style) {
 
   if (!resp.ok) {
     const err = await resp.text();
-    throw new Error(`API Error ${resp.status}: ${err.slice(0,200)}`);
+    let errMsg = `API Error ${resp.status}`;
+    try {
+      const errJson = JSON.parse(err);
+      errMsg = errJson.error?.message || errMsg;
+    } catch {}
+    throw new Error(errMsg);
   }
 
   const data = await resp.json();
@@ -1025,7 +1078,7 @@ async function callAI(cn, en, apiUrl, apiKey, model, style) {
   try {
     return JSON.parse(content);
   } catch {
-    return { status: 'warn', issues: [{ type: 'format', severity: 'warn', description: '无法解析 AI 返回结果', original: content, suggestion: '' }] };
+    return { status: 'warn', issues: [{ type: 'format', severity: 'warn', description: '无法解析 AI 返回结果', original: content ? content.slice(0, 100) : '空', suggestion: '' }] };
   }
 }
 
