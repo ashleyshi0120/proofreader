@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>中英文翻译校对工具</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f0f2f8;
+    --surface: #ffffff;
+    --primary: #3b5bdb;
+    --primary-dark: #2f4acb;
+    --primary-light: #e8ecff;
+    --success: #2f9e44;
+    --success-bg: #ebfbee;
+    --warn: #e67700;
+    --warn-bg: #fff3cd;
+    --error: #c92a2a;
+    --error-bg: #fff5f5;
+    --border: #dee2e6;
+    --text: #212529;
+    --muted: #6c757d;
+    --radius: 10px;
+    --shadow: 0 2px 16px rgba(0,0,0,0.08);
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 0 0 60px;
+  }
+
+  /* ── Header ── */
+  header {
+    background: linear-gradient(135deg, #3b5bdb 0%, #845ef7 100%);
+    color: #fff;
+    padding: 28px 40px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  header .icon { font-size: 2.2em; }
+  header h1 { font-size: 1.6em; font-weight: 700; letter-spacing: .5px; }
+  header p  { font-size: 0.92em; opacity: .85; margin-top: 4px; }
+
+  /* ── Layout ── */
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 32px 20px 0; }
+
+  /* ── Steps ── */
+  .steps {
+    display: flex;
+    gap: 0;
+    margin-bottom: 32px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .step {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 20px;
+    border-right: 1px solid var(--border);
+    opacity: .45;
+    transition: opacity .3s;
+  }
+  .step:last-child { border-right: none; }
+  .step.active { opacity: 1; background: var(--primary-light); }
+  .step.done   { opacity: .9; }
+  .step-num {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    background: var(--border);
+    color: var(--muted);
+    font-weight: 700; font-size: .85em;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: background .3s, color .3s;
+  }
+  .step.active .step-num { background: var(--primary); color: #fff; }
+  .step.done   .step-num { background: var(--success); color: #fff; }
+  .step-label { font-size: .88em; font-weight: 600; color: var(--text); }
+  .step-sub   { font-size: .78em; color: var(--muted); margin-top: 2px; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 28px 32px;
+    margin-bottom: 24px;
+  }
+  .card-title {
+    font-size: 1.05em;
+    font-weight: 700;
+    color: var(--primary);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* ── Upload Zone ── */
+  .upload-zone {
+    border: 2.5px dashed #adb5bd;
+    border-radius: var(--radius);
+    padding: 52px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+    background: #fafafa;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--primary);
+    background: var(--primary-light);
+  }
+  .upload-zone .upload-icon { font-size: 3em; margin-bottom: 12px; }
+  .upload-zone p { color: var(--muted); font-size: .95em; }
+  .upload-zone strong { color: var(--primary); cursor: pointer; }
+  #file-input { display: none; }
+  .file-types {
+    margin-top: 10px;
+    font-size: .8em;
+    color: #adb5bd;
+  }
+
+  /* ── Sheet Selector ── */
+  .sheet-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .sheet-tab {
+    padding: 6px 16px;
+    border-radius: 20px;
+    border: 1.5px solid var(--border);
+    background: #fff;
+    cursor: pointer;
+    font-size: .88em;
+    transition: all .2s;
+    font-weight: 500;
+  }
+  .sheet-tab:hover { border-color: var(--primary); color: var(--primary); }
+  .sheet-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+  /* ── Preview Table ── */
+  .table-wrap {
+    overflow-x: auto;
+    max-height: 320px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 20px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: .87em; }
+  thead th {
+    background: #f8f9ff;
+    padding: 10px 14px;
+    border-bottom: 2px solid var(--border);
+    white-space: nowrap;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  tbody td {
+    padding: 8px 14px;
+    border-bottom: 1px solid #f1f3f5;
+    max-width: 280px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+  }
+  tbody tr:hover td { background: #f8f9ff; }
+
+  /* ── Column Selector ── */
+  .col-select-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .col-select label {
+    display: block;
+    font-size: .85em;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+  }
+  .col-select select {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    font-size: .93em;
+    background: #fff;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236c757d' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    cursor: pointer;
+    transition: border-color .2s;
+  }
+  .col-select select:focus { outline: none; border-color: var(--primary); }
+
+  /* ── API Config ── */
+  .api-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .api-grid label, .form-row label {
+    display: block;
+    font-size: .82em;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    margin-bottom: 5px;
+  }
+  .api-grid input, .form-row input, .form-row select {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    font-size: .92em;
+    transition: border-color .2s;
+  }
+  .api-grid input:focus, .form-row input:focus, .form-row select:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
+  .form-row { margin-bottom: 12px; }
+  .help-text { font-size: .8em; color: var(--muted); margin-top: 5px; }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 24px;
+    border-radius: 8px;
+    border: none;
+    font-size: .95em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .2s;
+    text-decoration: none;
+  }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+  .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-outline { background: #fff; border: 1.5px solid var(--border); color: var(--text); }
+  .btn-outline:hover { border-color: var(--primary); color: var(--primary); }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-sm { padding: 7px 14px; font-size: .85em; }
+
+  /* ── Progress ── */
+  .progress-wrap {
+    margin: 20px 0;
+    display: none;
+  }
+  .progress-bar-bg {
+    height: 8px;
+    background: #e9ecef;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--primary), #845ef7);
+    border-radius: 4px;
+    transition: width .4s ease;
+    width: 0%;
+  }
+  .progress-text {
+    font-size: .85em;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* ── Results ── */
+  .result-summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .stat-card {
+    background: #fff;
+    border-radius: 8px;
+    padding: 16px 20px;
+    border: 1.5px solid var(--border);
+    text-align: center;
+  }
+  .stat-card .stat-num { font-size: 2em; font-weight: 800; line-height: 1; }
+  .stat-card .stat-label { font-size: .82em; color: var(--muted); margin-top: 4px; }
+  .stat-card.total  { border-color: #ced4da; }
+  .stat-card.ok     { border-color: var(--success); }
+  .stat-card.warn-c { border-color: var(--warn); }
+  .stat-card.err-c  { border-color: var(--error); }
+  .stat-card.total  .stat-num { color: var(--text); }
+  .stat-card.ok     .stat-num { color: var(--success); }
+  .stat-card.warn-c .stat-num { color: var(--warn); }
+  .stat-card.err-c  .stat-num { color: var(--error); }
+
+  /* ── Issue Filters ── */
+  .filter-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    align-items: center;
+  }
+  .filter-btn {
+    padding: 5px 14px;
+    border-radius: 20px;
+    border: 1.5px solid var(--border);
+    background: #fff;
+    cursor: pointer;
+    font-size: .85em;
+    font-weight: 600;
+    transition: all .2s;
+  }
+  .filter-btn:hover { border-color: var(--primary); }
+  .filter-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .filter-btn.f-ok.active    { background: var(--success); border-color: var(--success); }
+  .filter-btn.f-warn.active  { background: var(--warn); border-color: var(--warn); }
+  .filter-btn.f-error.active { background: var(--error); border-color: var(--error); }
+  .search-box {
+    margin-left: auto;
+    padding: 6px 12px;
+    border: 1.5px solid var(--border);
+    border-radius: 20px;
+    font-size: .87em;
+    width: 200px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  .search-box:focus { border-color: var(--primary); }
+
+  /* ── Result Items ── */
+  .result-list { display: flex; flex-direction: column; gap: 12px; }
+
+  .result-item {
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    transition: box-shadow .2s;
+  }
+  .result-item:hover { box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+  .result-item.status-ok    { border-left: 4px solid var(--success); }
+  .result-item.status-warn  { border-left: 4px solid var(--warn); }
+  .result-item.status-error { border-left: 4px solid var(--error); }
+
+  .result-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: #fafafa;
+    cursor: pointer;
+    user-select: none;
+  }
+  .result-header:hover { background: #f1f3f5; }
+  .row-num {
+    background: var(--border);
+    color: var(--muted);
+    font-size: .78em;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .status-badge {
+    font-size: .78em;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 12px;
+    flex-shrink: 0;
+  }
+  .status-badge.ok    { background: var(--success-bg); color: var(--success); }
+  .status-badge.warn  { background: var(--warn-bg);    color: var(--warn); }
+  .status-badge.error { background: var(--error-bg);   color: var(--error); }
+  .result-preview {
+    flex: 1;
+    font-size: .88em;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toggle-icon {
+    font-size: .85em;
+    color: var(--muted);
+    transition: transform .2s;
+    flex-shrink: 0;
+  }
+  .result-item.expanded .toggle-icon { transform: rotate(180deg); }
+
+  .result-body {
+    display: none;
+    padding: 16px 20px;
+    border-top: 1px solid #f1f3f5;
+  }
+  .result-item.expanded .result-body { display: block; }
+
+  .text-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .text-box {
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: .9em;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .text-box.cn { background: #fff8e1; border: 1px solid #ffe082; }
+  .text-box.en { background: #e3f2fd; border: 1px solid #90caf9; }
+  .text-box-label {
+    font-size: .75em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+
+  .issues-list { margin-top: 4px; }
+  .issue-item {
+    display: flex;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    font-size: .88em;
+    line-height: 1.6;
+  }
+  .issue-item:last-child { margin-bottom: 0; }
+  .issue-item.type-inconsistency { background: var(--error-bg); border-left: 3px solid var(--error); }
+  .issue-item.type-grammar       { background: var(--warn-bg);  border-left: 3px solid var(--warn); }
+  .issue-item.type-clarity       { background: #f0f4ff;         border-left: 3px solid #748ffc; }
+  .issue-item.type-format        { background: #f8f0ff;         border-left: 3px solid #cc5de8; }
+  .issue-icon { font-size: 1.1em; flex-shrink: 0; margin-top: 1px; }
+  .issue-content strong { display: block; font-weight: 700; margin-bottom: 2px; }
+  .issue-content .fix { color: var(--success); font-weight: 600; margin-top: 4px; display: block; }
+
+  .ok-msg {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--success-bg);
+    border-radius: 8px;
+    color: var(--success);
+    font-weight: 600;
+    font-size: .92em;
+  }
+
+  /* ── Loading ── */
+  .spinner {
+    display: inline-block;
+    width: 18px; height: 18px;
+    border: 2.5px solid rgba(255,255,255,.4);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Toast ── */
+  .toast-container {
+    position: fixed;
+    bottom: 24px; right: 24px;
+    display: flex; flex-direction: column; gap: 10px;
+    z-index: 9999;
+  }
+  .toast {
+    padding: 12px 20px;
+    border-radius: 8px;
+    color: #fff;
+    font-size: .9em;
+    font-weight: 600;
+    box-shadow: 0 4px 20px rgba(0,0,0,.2);
+    animation: slideIn .3s ease;
+    max-width: 340px;
+  }
+  .toast.info    { background: var(--primary); }
+  .toast.success { background: var(--success); }
+  .toast.error   { background: var(--error); }
+  @keyframes slideIn { from { transform: translateX(80px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* ── Export Bar ── */
+  .export-bar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .export-bar .label { font-size: .88em; color: var(--muted); margin-right: 4px; }
+
+  /* ── Empty State ── */
+  .empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+  }
+  .empty-state .e-icon { font-size: 3.5em; margin-bottom: 16px; }
+  .empty-state p { font-size: .95em; }
+
+  /* ── Section Visibility ── */
+  .section { display: none; }
+  .section.visible { display: block; }
+
+  @media (max-width: 720px) {
+    header { padding: 20px 20px 16px; }
+    .wrap { padding: 20px 14px 0; }
+    .col-select-grid, .api-grid { grid-template-columns: 1fr; }
+    .text-pair { grid-template-columns: 1fr; }
+    .result-summary { grid-template-columns: 1fr 1fr; }
+    .steps { flex-direction: column; }
+    .step { border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="icon">🔍</div>
+  <div>
+    <h1>中英文翻译校对工具</h1>
+    <p>上传 Excel / CSV，自动对比中文原文与英文翻译，检测内容不一致与语法错误</p>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- Steps indicator -->
+  <div class="steps">
+    <div class="step active" id="step-1">
+      <div class="step-num">1</div>
+      <div>
+        <div class="step-label">上传文件</div>
+        <div class="step-sub">xlsx / csv</div>
+      </div>
+    </div>
+    <div class="step" id="step-2">
+      <div class="step-num">2</div>
+      <div>
+        <div class="step-label">选择列</div>
+        <div class="step-sub">中文 & 英文</div>
+      </div>
+    </div>
+    <div class="step" id="step-3">
+      <div class="step-num">3</div>
+      <div>
+        <div class="step-label">配置 AI</div>
+        <div class="step-sub">API 密钥</div>
+      </div>
+    </div>
+    <div class="step" id="step-4">
+      <div class="step-num">4</div>
+      <div>
+        <div class="step-label">校对结果</div>
+        <div class="step-sub">查看报告</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ──── SECTION 1: Upload ──── -->
+  <div class="section visible" id="sec-upload">
+    <div class="card">
+      <div class="card-title">📂 上传文档</div>
+      <div class="upload-zone" id="upload-zone">
+        <div class="upload-icon">📄</div>
+        <p><strong onclick="document.getElementById('file-input').click()">点击选择文件</strong>，或将文件拖拽至此处</p>
+        <p class="file-types">支持格式：.xlsx  .xls  .csv</p>
+        <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
+      </div>
+    </div>
+  </div>
+
+  <!-- ──── SECTION 2: Column Selector ──── -->
+  <div class="section" id="sec-columns">
+    <div class="card">
+      <div class="card-title">📊 预览表格 &amp; 选择列</div>
+
+      <!-- Sheet tabs -->
+      <div id="sheet-tabs-wrap" style="display:none;">
+        <div class="card-title" style="font-size:.9em; margin-bottom:10px;">📋 选择工作表</div>
+        <div class="sheet-tabs" id="sheet-tabs"></div>
+      </div>
+
+      <!-- Table preview -->
+      <div class="table-wrap" id="table-preview-wrap">
+        <table id="preview-table">
+          <thead id="preview-thead"></thead>
+          <tbody id="preview-tbody"></tbody>
+        </table>
+      </div>
+
+      <!-- Column selection -->
+      <div class="col-select-grid">
+        <div class="col-select">
+          <label>🇨🇳 中文列（原文）</label>
+          <select id="cn-col">
+            <option value="">— 请选择 —</option>
+          </select>
+        </div>
+        <div class="col-select">
+          <label>🇺🇸 英文列（翻译）</label>
+          <select id="en-col">
+            <option value="">— 请选择 —</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Row range -->
+      <div style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
+        <div class="form-row" style="margin:0; flex:1; min-width:120px;">
+          <label>起始行（数据行，跳过表头）</label>
+          <input type="number" id="start-row" value="1" min="1">
+        </div>
+        <div class="form-row" style="margin:0; flex:1; min-width:120px;">
+          <label>截止行（留空 = 全部）</label>
+          <input type="number" id="end-row" placeholder="全部">
+        </div>
+        <button class="btn btn-primary" onclick="goToApiConfig()" id="btn-next-col">
+          下一步：配置 AI →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ──── SECTION 3: API Config ──── -->
+  <div class="section" id="sec-api">
+    <div class="card">
+      <div class="card-title">⚙️ AI 配置</div>
+
+      <div class="api-grid">
+        <div>
+          <label>API Endpoint</label>
+          <input type="text" id="api-url" value="https://api.openai.com/v1/chat/completions" placeholder="https://api.openai.com/v1/chat/completions">
+        </div>
+        <div>
+          <label>模型</label>
+          <input type="text" id="api-model" value="gpt-4o-mini" placeholder="gpt-4o-mini">
+        </div>
+        <div>
+          <label>并发数</label>
+          <input type="number" id="concurrency" value="3" min="1" max="10">
+        </div>
+      </div>
+      <div class="form-row">
+        <label>API Key</label>
+        <input type="password" id="api-key" placeholder="sk-...">
+        <div class="help-text">密钥仅在浏览器本地使用，不会上传到任何服务器。</div>
+      </div>
+
+      <div class="form-row">
+        <label>校对语言风格</label>
+        <select id="style-select">
+          <option value="game">游戏技能文本</option>
+          <option value="general">通用文档</option>
+          <option value="legal">法律/合同</option>
+          <option value="tech">技术文档</option>
+          <option value="marketing">营销文案</option>
+        </select>
+      </div>
+
+      <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:8px;">
+        <button class="btn btn-outline" onclick="goBack()">← 返回</button>
+        <button class="btn btn-primary" onclick="startProofreading()" id="btn-start">
+          🚀 开始校对
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ──── SECTION 4: Results ──── -->
+  <div class="section" id="sec-results">
+    <div class="card">
+      <div class="card-title">📋 校对结果</div>
+
+      <!-- Progress -->
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progress-fill"></div>
+        </div>
+        <div class="progress-text">
+          <span id="progress-label">正在校对...</span>
+          <span id="progress-count">0 / 0</span>
+        </div>
+      </div>
+
+      <!-- Summary stats -->
+      <div class="result-summary" id="result-summary" style="display:none;">
+        <div class="stat-card total">
+          <div class="stat-num" id="stat-total">0</div>
+          <div class="stat-label">总条目</div>
+        </div>
+        <div class="stat-card ok">
+          <div class="stat-num" id="stat-ok">0</div>
+          <div class="stat-label">✅ 无问题</div>
+        </div>
+        <div class="stat-card warn-c">
+          <div class="stat-num" id="stat-warn">0</div>
+          <div class="stat-label">⚠️ 有建议</div>
+        </div>
+        <div class="stat-card err-c">
+          <div class="stat-num" id="stat-err">0</div>
+          <div class="stat-label">❌ 有错误</div>
+        </div>
+      </div>
+
+      <!-- Export + Filter -->
+      <div class="export-bar" id="export-bar" style="display:none;">
+        <span class="label">导出：</span>
+        <button class="btn btn-outline btn-sm" onclick="exportMarkdown()">📄 Markdown</button>
+        <button class="btn btn-outline btn-sm" onclick="exportCSV()">📊 CSV</button>
+        <button class="btn btn-outline btn-sm" onclick="exportHTML()">🌐 HTML</button>
+      </div>
+
+      <div class="filter-bar" id="filter-bar" style="display:none;">
+        <button class="filter-btn active" onclick="setFilter('all', this)">全部</button>
+        <button class="filter-btn f-ok"    onclick="setFilter('ok', this)">✅ 无问题</button>
+        <button class="filter-btn f-warn"  onclick="setFilter('warn', this)">⚠️ 有建议</button>
+        <button class="filter-btn f-error" onclick="setFilter('error', this)">❌ 有错误</button>
+        <input class="search-box" type="text" id="search-box" placeholder="搜索关键词..." oninput="applyFilter()">
+      </div>
+
+      <!-- Result list -->
+      <div class="result-list" id="result-list">
+        <div class="empty-state">
+          <div class="e-icon">🔍</div>
+          <p>配置完成后点击"开始校对"，结果将实时显示在这里</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- .wrap -->
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+// ════════════════════════════════════════════════
+//  State
+// ════════════════════════════════════════════════
+let workbook = null;
+let currentSheet = null;
+let sheetData = [];   // array of arrays
+let headers = [];
+let allResults = [];
+let currentFilter = 'all';
+
+// ════════════════════════════════════════════════
+//  Toast
+// ════════════════════════════════════════════════
+function toast(msg, type = 'info', duration = 3000) {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+// ════════════════════════════════════════════════
+//  Steps
+// ════════════════════════════════════════════════
+function setStep(n) {
+  for (let i = 1; i <= 4; i++) {
+    const el = document.getElementById(`step-${i}`);
+    el.classList.remove('active', 'done');
+    if (i < n) el.classList.add('done');
+    if (i === n) el.classList.add('active');
+  }
+}
+function showSection(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('visible'));
+  document.getElementById(id).classList.add('visible');
+}
+
+// ════════════════════════════════════════════════
+//  File Upload
+// ════════════════════════════════════════════════
+const uploadZone = document.getElementById('upload-zone');
+const fileInput  = document.getElementById('file-input');
+
+uploadZone.addEventListener('click', (e) => {
+  if (e.target.tagName !== 'STRONG') fileInput.click();
+});
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', ()  => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+fileInput.addEventListener('change', e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+function handleFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (!['xlsx','xls','csv'].includes(ext)) {
+    toast('仅支持 .xlsx / .xls / .csv 格式', 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      workbook = XLSX.read(e.target.result, { type: 'binary', cellDates: true });
+      loadSheet(workbook.SheetNames[0]);
+      renderSheetTabs();
+      setStep(2);
+      showSection('sec-columns');
+      toast(`✅ 文件加载成功：${file.name}`, 'success');
+    } catch(err) {
+      toast('文件解析失败：' + err.message, 'error');
+    }
+  };
+  reader.readAsBinaryString(file);
+}
+
+function renderSheetTabs() {
+  const names = workbook.SheetNames;
+  if (names.length <= 1) {
+    document.getElementById('sheet-tabs-wrap').style.display = 'none';
+    return;
+  }
+  document.getElementById('sheet-tabs-wrap').style.display = 'block';
+  const container = document.getElementById('sheet-tabs');
+  container.innerHTML = '';
+  names.forEach(name => {
+    const btn = document.createElement('button');
+    btn.className = 'sheet-tab' + (name === currentSheet ? ' active' : '');
+    btn.textContent = name;
+    btn.onclick = () => { loadSheet(name); renderSheetTabs(); };
+    container.appendChild(btn);
+  });
+}
+
+function loadSheet(name) {
+  currentSheet = name;
+  const ws = workbook.Sheets[name];
+  sheetData = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  if (sheetData.length === 0) { toast('工作表为空', 'error'); return; }
+
+  // Find header row — first non-empty row
+  let headerRow = 0;
+  for (let i = 0; i < Math.min(sheetData.length, 10); i++) {
+    if (sheetData[i].some(c => c !== '')) { headerRow = i; break; }
+  }
+  headers = sheetData[headerRow].map((h, i) => h !== '' ? String(h) : `列${i+1}`);
+
+  renderPreviewTable(headerRow);
+  populateColumnSelects();
+}
+
+function renderPreviewTable(headerRow = 0) {
+  const thead = document.getElementById('preview-thead');
+  const tbody = document.getElementById('preview-tbody');
+
+  // Header
+  thead.innerHTML = '<tr>' + headers.map((h,i) =>
+    `<th data-col="${i}" style="cursor:pointer" onclick="autoSelectCol(${i})"
+         title="点击快速选为中/英文列">${h}</th>`
+  ).join('') + '</tr>';
+
+  // Body — show up to 8 rows
+  tbody.innerHTML = '';
+  const dataRows = sheetData.slice(headerRow + 1, headerRow + 9);
+  dataRows.forEach(row => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = headers.map((_, i) => `<td title="${row[i]}">${row[i]}</td>`).join('');
+    tbody.appendChild(tr);
+  });
+}
+
+function populateColumnSelects() {
+  const cnSel = document.getElementById('cn-col');
+  const enSel = document.getElementById('en-col');
+  const opts  = '<option value="">— 请选择 —</option>' +
+    headers.map((h, i) => `<option value="${i}">${h}</option>`).join('');
+  cnSel.innerHTML = opts;
+  enSel.innerHTML = opts;
+
+  // Auto-detect columns
+  const cnKeywords = ['中文','chinese','cn','原文','中','zh'];
+  const enKeywords = ['英文','english','en','翻译','译文','translation'];
+  headers.forEach((h, i) => {
+    const low = h.toLowerCase();
+    if (cnKeywords.some(k => low.includes(k))) cnSel.value = i;
+    if (enKeywords.some(k => low.includes(k))) enSel.value = i;
+  });
+}
+
+let clickCount = 0;
+function autoSelectCol(i) {
+  const cnSel = document.getElementById('cn-col');
+  const enSel = document.getElementById('en-col');
+  if (!cnSel.value || cnSel.value === '') { cnSel.value = i; toast(`中文列 → ${headers[i]}`, 'info', 1500); }
+  else if (!enSel.value || enSel.value === '') { enSel.value = i; toast(`英文列 → ${headers[i]}`, 'info', 1500); }
+}
+
+// ════════════════════════════════════════════════
+//  Navigation
+// ════════════════════════════════════════════════
+function goToApiConfig() {
+  const cn = document.getElementById('cn-col').value;
+  const en = document.getElementById('en-col').value;
+  if (cn === '' || en === '') { toast('请先选择中文列和英文列', 'error'); return; }
+  if (cn === en) { toast('中文列和英文列不能相同', 'error'); return; }
+  setStep(3);
+  showSection('sec-api');
+}
+
+function goBack() {
+  setStep(2);
+  showSection('sec-columns');
+}
+
+// ════════════════════════════════════════════════
+//  Proofreading Engine
+// ════════════════════════════════════════════════
+const SYSTEM_PROMPTS = {
+  game: `You are a professional bilingual proofreader specializing in game skill text. 
+You will compare Chinese original text with English translations and identify issues.
+Return JSON only.`,
+  general: `You are a professional bilingual proofreader for general documents. 
+Compare Chinese original text with English translations and identify issues.
+Return JSON only.`,
+  legal: `You are a professional bilingual proofreader specializing in legal documents. 
+Compare Chinese original text with English translations with precision.
+Return JSON only.`,
+  tech: `You are a professional bilingual proofreader specializing in technical documentation.
+Compare Chinese original text with English translations for accuracy.
+Return JSON only.`,
+  marketing: `You are a professional bilingual proofreader specializing in marketing copy.
+Compare Chinese original text with English translations for tone and accuracy.
+Return JSON only.`,
+};
+
+function buildPrompt(cn, en, style) {
+  return `Compare the following Chinese original text and its English translation. 
+Identify any issues and return a JSON object with this exact structure:
+
+{
+  "status": "ok" | "warn" | "error",
+  "issues": [
+    {
+      "type": "inconsistency" | "grammar" | "clarity" | "format",
+      "severity": "error" | "warn",
+      "description": "Brief description of the issue in Chinese",
+      "original": "The problematic text snippet",
+      "suggestion": "Suggested correction"
+    }
+  ]
+}
+
+Rules:
+- "status": "ok" if no issues; "warn" if minor suggestions only; "error" if any serious inconsistency or grammar error
+- "inconsistency": translation does not match meaning of Chinese
+- "grammar": grammatical error in English
+- "clarity": unclear or ambiguous phrasing
+- "format": formatting issues (special characters, symbols, punctuation, hidden characters)
+- Be concise. Max 5 issues.
+- Context style: ${style === 'game' ? 'game skill descriptions (numbers, brackets, buff/debuff names are normal)' : style}
+
+Chinese: """
+${cn}
+"""
+
+English: """
+${en}
+"""`;
+}
+
+async function callAI(cn, en, apiUrl, apiKey, model, style) {
+  const resp = await fetch(apiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPTS[style] || SYSTEM_PROMPTS.general },
+        { role: 'user',   content: buildPrompt(cn, en, style) }
+      ],
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+    }),
+  });
+
+  if (!resp.ok) {
+    const err = await resp.text();
+    throw new Error(`API Error ${resp.status}: ${err.slice(0,200)}`);
+  }
+
+  const data = await resp.json();
+  const content = data.choices?.[0]?.message?.content;
+  try {
+    return JSON.parse(content);
+  } catch {
+    return { status: 'warn', issues: [{ type: 'format', severity: 'warn', description: '无法解析 AI 返回结果', original: content, suggestion: '' }] };
+  }
+}
+
+// ════════════════════════════════════════════════
+//  Main: Start Proofreading
+// ════════════════════════════════════════════════
+async function startProofreading() {
+  const apiKey  = document.getElementById('api-key').value.trim();
+  const apiUrl  = document.getElementById('api-url').value.trim();
+  const model   = document.getElementById('api-model').value.trim();
+  const style   = document.getElementById('style-select').value;
+  const conc    = parseInt(document.getElementById('concurrency').value) || 3;
+
+  if (!apiKey) { toast('请输入 API Key', 'error'); return; }
+
+  const cnIdx = parseInt(document.getElementById('cn-col').value);
+  const enIdx = parseInt(document.getElementById('en-col').value);
+
+  // Collect rows
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(sheetData.length, 10); i++) {
+    if (sheetData[i].some(c => c !== '')) { headerRowIdx = i; break; }
+  }
+  const startRow = (parseInt(document.getElementById('start-row').value) || 1) - 1;
+  const endRowInput = document.getElementById('end-row').value;
+  const dataRows = sheetData.slice(headerRowIdx + 1);
+  const rowsToCheck = endRowInput
+    ? dataRows.slice(startRow, parseInt(endRowInput))
+    : dataRows.slice(startRow);
+
+  // Filter rows that have both CN and EN
+  const validRows = rowsToCheck
+    .map((r, i) => ({ row: r, originalIdx: headerRowIdx + 1 + startRow + i }))
+    .filter(({ row }) => {
+      const cn = String(row[cnIdx] || '').trim();
+      const en = String(row[enIdx] || '').trim();
+      return cn.length > 0 && en.length > 0;
+    });
+
+  if (validRows.length === 0) {
+    toast('未找到有效的中英文数据行', 'error');
+    return;
+  }
+
+  // Switch to results section
+  setStep(4);
+  showSection('sec-results');
+
+  // Reset UI
+  allResults = [];
+  document.getElementById('result-list').innerHTML = '';
+  document.getElementById('result-summary').style.display = 'none';
+  document.getElementById('export-bar').style.display    = 'none';
+  document.getElementById('filter-bar').style.display    = 'none';
+
+  const progressWrap = document.getElementById('progress-wrap');
+  progressWrap.style.display = 'block';
+  updateProgress(0, validRows.length);
+
+  const btn = document.getElementById('btn-start');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 校对中...';
+
+  let done = 0;
+  let errors = 0;
+
+  // Process with concurrency
+  async function processRow({ row, originalIdx }) {
+    const cn = String(row[cnIdx] || '').trim();
+    const en = String(row[enIdx] || '').trim();
+    try {
+      const result = await callAI(cn, en, apiUrl, apiKey, model, style);
+      return { rowNum: originalIdx + 1, cn, en, ...result };
+    } catch (err) {
+      errors++;
+      return {
+        rowNum: originalIdx + 1, cn, en,
+        status: 'error',
+        issues: [{ type: 'format', severity: 'error', description: `API 调用失败：${err.message}`, original: '', suggestion: '' }]
+      };
+    }
+  }
+
+  // Chunked concurrency
+  for (let i = 0; i < validRows.length; i += conc) {
+    const chunk = validRows.slice(i, i + conc);
+    const results = await Promise.all(chunk.map(processRow));
+    results.forEach(r => {
+      allResults.push(r);
+      renderResultItem(r);
+      done++;
+      updateProgress(done, validRows.length);
+    });
+  }
+
+  // Finalize
+  progressWrap.style.display = 'none';
+  btn.disabled = false;
+  btn.innerHTML = '🚀 重新校对';
+
+  updateStats();
+  document.getElementById('result-summary').style.display = 'grid';
+  document.getElementById('export-bar').style.display = 'flex';
+  document.getElementById('filter-bar').style.display  = 'flex';
+
+  toast(
+    errors > 0
+      ? `校对完成，${errors} 行出错，请检查 API 配置`
+      : `✅ 校对完成！共 ${allResults.length} 条`,
+    errors > 0 ? 'error' : 'success',
+    4000
+  );
+}
+
+// ════════════════════════════════════════════════
+//  Render
+// ════════════════════════════════════════════════
+function updateProgress(done, total) {
+  const pct = total > 0 ? Math.round(done / total * 100) : 0;
+  document.getElementById('progress-fill').style.width = pct + '%';
+  document.getElementById('progress-label').textContent = `正在校对第 ${done} / ${total} 条...`;
+  document.getElementById('progress-count').textContent = `${pct}%`;
+}
+
+function updateStats() {
+  const total = allResults.length;
+  const ok    = allResults.filter(r => r.status === 'ok').length;
+  const warn  = allResults.filter(r => r.status === 'warn').length;
+  const err   = allResults.filter(r => r.status === 'error').length;
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-ok').textContent    = ok;
+  document.getElementById('stat-warn').textContent  = warn;
+  document.getElementById('stat-err').textContent   = err;
+}
+
+const TYPE_ICONS = {
+  inconsistency: '🔴',
+  grammar:       '🟡',
+  clarity:       '🔵',
+  format:        '🟣',
+};
+const TYPE_LABELS = {
+  inconsistency: '内容不一致',
+  grammar:       '语法错误',
+  clarity:       '表达不清',
+  format:        '格式问题',
+};
+
+function renderResultItem(result) {
+  const list = document.getElementById('result-list');
+
+  // Remove empty state if present
+  const empty = list.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  const item = document.createElement('div');
+  item.className = `result-item status-${result.status}`;
+  item.dataset.status = result.status;
+  item.dataset.cn = result.cn;
+  item.dataset.en = result.en;
+
+  const preview = result.cn.slice(0, 60).replace(/\n/g, ' ') + (result.cn.length > 60 ? '…' : '');
+  const badgeClass = result.status === 'ok' ? 'ok' : result.status === 'warn' ? 'warn' : 'error';
+  const badgeText  = result.status === 'ok' ? '✅ 通过' : result.status === 'warn' ? '⚠️ 建议' : '❌ 错误';
+
+  let issuesHtml = '';
+  if (result.status === 'ok' || !result.issues || result.issues.length === 0) {
+    issuesHtml = `<div class="ok-msg">✅ 翻译准确，无语法错误，与中文内容一致。</div>`;
+  } else {
+    issuesHtml = '<div class="issues-list">' +
+      result.issues.map(issue => `
+        <div class="issue-item type-${issue.type}">
+          <div class="issue-icon">${TYPE_ICONS[issue.type] || '⚪'}</div>
+          <div class="issue-content">
+            <strong>[${TYPE_LABELS[issue.type] || issue.type}] ${issue.description}</strong>
+            ${issue.original ? `<span>原文：<code style="background:#fff3;padding:1px 5px;border-radius:3px;">${escHtml(issue.original)}</code></span>` : ''}
+            ${issue.suggestion ? `<span class="fix">💡 建议：${escHtml(issue.suggestion)}</span>` : ''}
+          </div>
+        </div>
+      `).join('') + '</div>';
+  }
+
+  item.innerHTML = `
+    <div class="result-header" onclick="toggleItem(this.parentElement)">
+      <span class="row-num">行 ${result.rowNum}</span>
+      <span class="status-badge ${badgeClass}">${badgeText}</span>
+      <span class="result-preview">${escHtml(preview)}</span>
+      <span class="toggle-icon">▼</span>
+    </div>
+    <div class="result-body">
+      <div class="text-pair">
+        <div>
+          <div class="text-box-label">🇨🇳 中文原文</div>
+          <div class="text-box cn">${escHtml(result.cn)}</div>
+        </div>
+        <div>
+          <div class="text-box-label">🇺🇸 英文翻译</div>
+          <div class="text-box en">${escHtml(result.en)}</div>
+        </div>
+      </div>
+      ${issuesHtml}
+    </div>
+  `;
+
+  list.appendChild(item);
+}
+
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function toggleItem(el) {
+  el.classList.toggle('expanded');
+}
+
+// ════════════════════════════════════════════════
+//  Filter & Search
+// ════════════════════════════════════════════════
+function setFilter(filter, btn) {
+  currentFilter = filter;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilter();
+}
+
+function applyFilter() {
+  const search = document.getElementById('search-box').value.toLowerCase();
+  document.querySelectorAll('.result-item').forEach(item => {
+    const statusMatch = currentFilter === 'all' || item.dataset.status === currentFilter;
+    const textMatch   = !search ||
+      item.dataset.cn.toLowerCase().includes(search) ||
+      item.dataset.en.toLowerCase().includes(search);
+    item.style.display = (statusMatch && textMatch) ? '' : 'none';
+  });
+}
+
+// ════════════════════════════════════════════════
+//  Export
+// ════════════════════════════════════════════════
+function exportMarkdown() {
+  let md = `# 中英文校对报告\n\n`;
+  md += `生成时间：${new Date().toLocaleString('zh-CN')}\n\n`;
+  md += `| 类型 | 数量 |\n|---|---|\n`;
+  md += `| 总条目 | ${allResults.length} |\n`;
+  md += `| ✅ 无问题 | ${allResults.filter(r=>r.status==='ok').length} |\n`;
+  md += `| ⚠️ 有建议 | ${allResults.filter(r=>r.status==='warn').length} |\n`;
+  md += `| ❌ 有错误 | ${allResults.filter(r=>r.status==='error').length} |\n\n---\n\n`;
+
+  allResults.filter(r => r.status !== 'ok').forEach(r => {
+    md += `## 行 ${r.rowNum} — ${r.status === 'error' ? '❌ 错误' : '⚠️ 建议'}\n\n`;
+    md += `**中文原文：**\n\`\`\`\n${r.cn}\n\`\`\`\n\n`;
+    md += `**英文翻译：**\n\`\`\`\n${r.en}\n\`\`\`\n\n`;
+    if (r.issues) {
+      r.issues.forEach(issue => {
+        md += `- **[${TYPE_LABELS[issue.type]}]** ${issue.description}\n`;
+        if (issue.original) md += `  - 原文：\`${issue.original}\`\n`;
+        if (issue.suggestion) md += `  - 建议：${issue.suggestion}\n`;
+      });
+    }
+    md += '\n---\n\n';
+  });
+
+  downloadFile('proofreading_report.md', md, 'text/markdown');
+}
+
+function exportCSV() {
+  const rows = [['行号', '状态', '中文', '英文', '问题类型', '问题描述', '建议修改']];
+  allResults.forEach(r => {
+    if (!r.issues || r.issues.length === 0) {
+      rows.push([r.rowNum, r.status, r.cn, r.en, '', '', '']);
+    } else {
+      r.issues.forEach(issue => {
+        rows.push([r.rowNum, r.status, r.cn, r.en, TYPE_LABELS[issue.type] || issue.type, issue.description, issue.suggestion || '']);
+      });
+    }
+  });
+  const csv = rows.map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  downloadFile('proofreading_report.csv', '\uFEFF' + csv, 'text/csv');
+}
+
+function exportHTML() {
+  // Build standalone HTML export
+  const stats = {
+    total: allResults.length,
+    ok:    allResults.filter(r=>r.status==='ok').length,
+    warn:  allResults.filter(r=>r.status==='warn').length,
+    err:   allResults.filter(r=>r.status==='error').length,
+  };
+
+  let itemsHtml = allResults.filter(r => r.status !== 'ok').map(r => `
+    <div style="border:1.5px solid #dee2e6; border-left:4px solid ${r.status==='error'?'#c92a2a':'#e67700'}; border-radius:8px; margin-bottom:16px; overflow:hidden;">
+      <div style="background:#f8f9fa; padding:10px 16px; display:flex; gap:10px; align-items:center;">
+        <span style="background:#dee2e6; padding:2px 8px; border-radius:4px; font-size:.8em; font-weight:700;">行 ${r.rowNum}</span>
+        <span style="background:${r.status==='error'?'#fff5f5':'#fff3cd'}; color:${r.status==='error'?'#c92a2a':'#e67700'}; padding:2px 10px; border-radius:12px; font-size:.8em; font-weight:700;">${r.status==='error'?'❌ 错误':'⚠️ 建议'}</span>
+      </div>
+      <div style="padding:16px 20px;">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
+          <div><div style="font-size:.75em;color:#6c757d;font-weight:700;margin-bottom:4px;">中文原文</div><div style="background:#fff8e1;border:1px solid #ffe082;padding:10px;border-radius:6px;font-size:.9em;white-space:pre-wrap;">${escHtml(r.cn)}</div></div>
+          <div><div style="font-size:.75em;color:#6c757d;font-weight:700;margin-bottom:4px;">英文翻译</div><div style="background:#e3f2fd;border:1px solid #90caf9;padding:10px;border-radius:6px;font-size:.9em;white-space:pre-wrap;">${escHtml(r.en)}</div></div>
+        </div>
+        ${(r.issues||[]).map(i=>`<div style="padding:10px 14px;border-radius:6px;margin-bottom:6px;background:${i.type==='inconsistency'?'#fff5f5':i.type==='grammar'?'#fffbe7':'#f0f4ff'};border-left:3px solid ${i.type==='inconsistency'?'#c92a2a':i.type==='grammar'?'#e67700':'#748ffc'}; font-size:.88em;"><strong>[${TYPE_LABELS[i.type]}] ${i.description}</strong>${i.original?`<br>原文：<code>${escHtml(i.original)}</code>`:''}${i.suggestion?`<br><span style="color:#2f9e44">💡 建议：${escHtml(i.suggestion)}</span>`:''}</div>`).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>校对报告</title></head><body style="font-family:sans-serif;max-width:960px;margin:40px auto;padding:0 20px;color:#212529;">
+<h1>📋 中英文校对报告</h1>
+<p style="color:#6c757d;">生成时间：${new Date().toLocaleString('zh-CN')}</p>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0;">
+  <div style="text-align:center;padding:16px;border:1.5px solid #dee2e6;border-radius:8px;"><div style="font-size:2em;font-weight:800;">${stats.total}</div><div style="color:#6c757d;font-size:.85em;">总条目</div></div>
+  <div style="text-align:center;padding:16px;border:1.5px solid #2f9e44;border-radius:8px;"><div style="font-size:2em;font-weight:800;color:#2f9e44;">${stats.ok}</div><div style="color:#6c757d;font-size:.85em;">✅ 无问题</div></div>
+  <div style="text-align:center;padding:16px;border:1.5px solid #e67700;border-radius:8px;"><div style="font-size:2em;font-weight:800;color:#e67700;">${stats.warn}</div><div style="color:#6c757d;font-size:.85em;">⚠️ 有建议</div></div>
+  <div style="text-align:center;padding:16px;border:1.5px solid #c92a2a;border-radius:8px;"><div style="font-size:2em;font-weight:800;color:#c92a2a;">${stats.err}</div><div style="color:#6c757d;font-size:.85em;">❌ 有错误</div></div>
+</div>
+<hr style="margin:24px 0;border:none;border-top:1px solid #dee2e6;">
+${itemsHtml}
+</body></html>`;
+
+  downloadFile('proofreading_report.html', html, 'text/html');
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType + ';charset=utf-8' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast(`📥 ${filename} 已下载`, 'success', 2000);
+}
+</script>
+</body>
+</html>
